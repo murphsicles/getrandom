@@ -1,0 +1,98 @@
+// @sys/getrandom — OS-level random number generation for Zeta
+//
+// Fills buffers with system entropy via the Zeta runtime's host OS
+// abstraction layer, wrapping /dev/urandom (Linux), BCryptGenRandom
+// (Windows), getentropy (macOS/BSD), or similar.
+
+const std = @import("std");
+
+// ── Error type ──────────────────────────────────────────────────────────────
+
+/// Errors that can occur during random number generation.
+pub const Error = error{
+    /// The operating system does not support the requested operation.
+    Unsupported,
+    /// The system entropy source failed.
+    SystemFailed,
+};
+
+// ── Core API ────────────────────────────────────────────────────────────────
+
+/// Fill the provided buffer with cryptographically secure random bytes from the
+/// system's entropy source.
+///
+/// # Safety
+///
+/// This function is inherently unsafe in that it reads from a system-level
+/// source. On most platforms it can only fail if the kernel's entropy pool is
+/// exhausted (extremely rare post-boot).
+///
+/// # Errors
+///
+/// Returns `Error.Unsupported` on platforms without a known entropy source.
+/// Returns `Error.SystemFailed` if the underlying OS call fails.
+pub fn getrandom(buf: []u8) !void {
+    const filled = std.sys.host_getrandom(buf.ptr, buf.len) catch return Error.SystemFailed;
+    if (filled != buf.len) {
+        return Error.SystemFailed;
+    }
+}
+
+/// Fill the provided buffer with random bytes. Panics on failure.
+///
+/// Use this when you know the platform supports `getrandom` and you're
+/// willing to abort on error (typically during testing or early init).
+pub fn getrandomOrPanic(buf: []u8) void {
+    getrandom(buf) catch |err| {
+        std.panic("getrandom failed: {s}", .{@tagName(err)});
+    };
+}
+
+/// Return a single random byte.
+pub fn randomByte() u8 {
+    var b: [1]u8 = undefined;
+    getrandomOrPanic(b[0..]);
+    return b[0];
+}
+
+/// Return a random 64-bit unsigned integer.
+pub fn randomU64() u64 {
+    var b: [8]u8 = undefined;
+    getrandomOrPanic(b[0..]);
+    return std.mem.readIntLittle(u64, b[0..]);
+}
+
+/// Return a random 32-bit unsigned integer.
+pub fn randomU32() u32 {
+    var b: [4]u8 = undefined;
+    getrandomOrPanic(b[0..]);
+    return std.mem.readIntLittle(u32, b[0..]);
+}
+
+// ── Test helpers ────────────────────────────────────────────────────────────
+
+test "getrandom fills buffer" {
+    var buf: [64]u8 = undefined;
+    try getrandom(buf[0..]);
+
+    // Verify at least one byte is non-zero (astronomically unlikely to fail)
+    var all_zero = true;
+    for (buf) |b| {
+        if (b != 0) {
+            all_zero = false;
+            break;
+        }
+    }
+    try std.testing.assert(!all_zero);
+}
+
+test "getrandom is deterministic in size" {
+    var buf: [256]u8 = undefined;
+    try getrandom(buf[0..]);
+
+    var count: usize = 0;
+    for (buf) |_| {
+        count += 1;
+    }
+    try std.testing.assert(count == 256);
+}

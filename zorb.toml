@@ -1,0 +1,10 @@
+[package]
+name = "@sys/getrandom"
+version = "0.2.15"
+edition = "2026"
+authors = ["The Zeta Foundation <team@z-lang.org>"]
+description = "OS-level random number generation for Zeta — fill buffers with system entropy"
+license = "MIT"
+repository = "https://github.com/murphsicles/getrandom"
+keywords = ["random", "entropy", "os", "crypto"]
+categories = ["system::random"]
